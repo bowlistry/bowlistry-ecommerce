@@ -1,0 +1,1855 @@
+import { pay } from "./payment";
+import Postal from "./Postal";
+import { requestAdd, BagSession } from "./BagSession";
+import { Google } from "./Google";
+import { Navigate } from "react-router-dom";
+import Music from "./Music";
+import { Trail } from "./Trail";
+import React, { useEffect, useState, useRef, useCallback } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  BrowserRouter,
+  Routes,
+  Route,
+  Link,
+  NavLink,
+  useNavigate,
+  useLocation,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
+import {
+  motion,
+  AnimatePresence,
+  MotionConfig,
+  useReducedMotion,
+} from "framer-motion";
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
+import {
+  ShoppingBag,
+  Search,
+  Heart,
+  User,
+  Sun,
+  Moon,
+  Menu,
+  X,
+  ArrowUpRight,
+  ArrowRight,
+  Truck,
+  ShieldCheck,
+  Sparkles,
+  Star,
+  ChevronRight,
+  Minus,
+  Plus,
+  Package,
+  Settings,
+  LogOut,
+} from "lucide-react";
+import { api, authStore, initAuth, money } from "./api";
+import { useShop } from "./store";
+import "./styles.css";
+import "@fontsource-variable/dm-sans/index.css";
+import "@fontsource-variable/playfair-display/index.css";
+import "./premium.css";
+import "./pages.css";
+import {
+  Photo,
+  Gallery,
+  Purchase,
+  Related,
+  Highlights,
+  Count,
+} from "./Collection";
+import { Effects, FestiveToggle } from "./Effects";
+import { Consent, ConsentSettings } from "./Consent";
+const Explore = React.lazy(() => import("./Explore"));
+const Info = React.lazy(() => import("./Info"));
+
+gsap.registerPlugin(ScrollTrigger);
+import { Button, Feedback, useLoad } from "./shared";
+const Admin = React.lazy(() => import("./Admin"));
+function Skeleton() {
+  return (
+    <div className="products">
+      {Array.from({ length: 8 }, (_, i) => (
+        <div key={i} className="skeleton" aria-label="Loading product" />
+      ))}
+    </div>
+  );
+}
+const Catalog = React.createContext([]);
+function Header() {
+  const categories = React.useContext(Catalog);
+  const location = useLocation();
+  useEffect(() => {
+    setMenu(false);
+  }, [location]);
+  const { cart, dark, toggleDark, setDrawer } = useShop();
+  const user = authStore((s) => s.user);
+  const [q, setQ] = useState(""),
+    [menu, setMenu] = useState(false);
+  const navigate = useNavigate();
+  return (
+    <>
+      <div className="topline">
+        BOWLISTRY · EVERYDAY ESSENTIALS. EXTRAORDINARY FINDS.
+      </div>
+      <header>
+        <Link className="brand" to="/">
+          <img src="/logo.png" alt="" />
+          Bowlistry<span>.</span>
+        </Link>
+        <button
+          className="browse"
+          aria-expanded={menu}
+          onClick={() => setMenu(!menu)}
+        >
+          Collections ⌄
+        </button>
+        <nav aria-label="Main navigation" className={menu ? "nav open" : "nav"}>
+          <Link to="/shop">Shop all</Link>
+          <Link to="/offers">Offers</Link>
+          <Link to="/journal">Journal</Link>
+          <Link to="/gift-cards">Gift cards</Link>
+          {categories.map((c) => (
+            <NavLink
+              key={c._id}
+              onClick={() => setMenu(false)}
+              to={"/category/" + encodeURIComponent(c.slug)}
+            >
+              {c.name}
+            </NavLink>
+          ))}
+        </nav>
+        <form
+          className="search"
+          onSubmit={(e) => {
+            e.preventDefault();
+            navigate("/search?q=" + encodeURIComponent(q));
+            setMenu(false);
+          }}
+        >
+          <Search size={18} />
+          <input
+            aria-label="Search products"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Find your next favourite"
+          />
+        </form>
+        <div className="actions">
+          <Music />
+          <FestiveToggle />
+          <button aria-label="Toggle colour mode" onClick={toggleDark}>
+            {dark ? <Sun /> : <Moon />}
+          </button>
+          <Link aria-label="Wishlist" to="/wishlist">
+            <Heart />
+          </Link>
+          <Link to="/account" aria-label={user ? "My account" : "Sign in"}>
+            <User />
+          </Link>
+          <button
+            aria-label="Open shopping cart"
+            id="cart-target"
+            onClick={() => setDrawer(true)}
+            className="cart-trigger"
+          >
+            <ShoppingBag />
+            <span key={cart.reduce((a, b) => a + b.quantity, 0)}>
+              {cart.reduce((a, b) => a + b.quantity, 0)}
+            </span>
+          </button>
+          <button
+            className="mobile-menu"
+            aria-label="Toggle navigation"
+            aria-expanded={menu}
+            onClick={() => setMenu(!menu)}
+          >
+            <Menu />
+          </button>
+        </div>
+      </header>
+    </>
+  );
+}
+function fly(e) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const img = e.currentTarget.closest(".product,.detail")?.querySelector("img"),
+    cart = document.querySelector("#cart-target");
+  if (!img || !cart) return;
+  const a = img.getBoundingClientRect(),
+    b = cart.getBoundingClientRect();
+  const clone = img.cloneNode();
+  Object.assign(clone.style, {
+    position: "fixed",
+    left: a.left + "px",
+    top: a.top + "px",
+    width: a.width + "px",
+    height: a.height + "px",
+    zIndex: 2000,
+    borderRadius: "50%",
+    pointerEvents: "none",
+  });
+  document.body.append(clone);
+  gsap.to(clone, {
+    x: b.left - a.left,
+    y: b.top - a.top,
+    scale: 0.12,
+    opacity: 0.2,
+    duration: 0.6,
+    ease: "power2.inOut",
+    onComplete: () => clone.remove(),
+  });
+}
+function Card({ p }) {
+  const { add, wishlist, toggleWish } = useShop();
+  const user = authStore((s) => s.user);
+  const selected = user
+    ? user.wishlist?.includes(p._id)
+    : wishlist.includes(p._id);
+  const [err, setErr] = useState("");
+  const wish = async () => {
+    if (!user) return toggleWish(p._id);
+    try {
+      authStore
+        .getState()
+        .setUser(await api("/auth/wishlist/" + p._id, { method: "POST" }));
+    } catch (e) {
+      setErr(e.message);
+    }
+  };
+  return (
+    <article className="product">
+      <div className="product-media">
+        <Link to={"/product/" + p.slug}>
+          <Photo p={p} />
+          {p.images.length > 1 && (
+            <Photo p={p} index={1} className="alternate" />
+          )}
+        </Link>
+        {p.mrp > p.price && (
+          <motion.span
+            initial={{ scale: 0.8 }}
+            animate={{ scale: 1 }}
+            className="discount"
+          >
+            {Math.round(100 * (1 - p.price / p.mrp))}% OFF
+          </motion.span>
+        )}
+        <button
+          className={"heart " + (selected ? "selected" : "")}
+          onClick={wish}
+          aria-label={selected ? "Remove from wishlist" : "Add to wishlist"}
+          aria-pressed={selected}
+        >
+          <Heart size={19} fill={selected ? "currentColor" : "none"} />
+        </button>
+      </div>
+      <div className="product-body">
+        <span className="eyebrow">{p.category}</span>
+        <Link className="product-name" to={"/product/" + p.slug}>
+          {p.name}
+        </Link>
+        <div className="price">
+          <strong>{money(p.price)}</strong>
+          <del>{money(p.mrp)}</del>
+        </div>
+        <Button
+          className="mini"
+          disabled={!p.stock}
+          onClick={(e) => {
+            requestAdd(p, 1, e, fly);
+          }}
+        >
+          {p.stock ? "Add to bag" : "Out of stock"}
+          <Plus size={16} />
+        </Button>
+        <Feedback error={err} />
+      </div>
+    </article>
+  );
+}
+function Home() {
+  const categories = React.useContext(Catalog);
+  const { data, loading, error } = useLoad(
+    () => api("/products?sort=featured"),
+    [],
+  );
+  const ref = useRef();
+  const reduced = useReducedMotion();
+  useEffect(() => {
+    if (reduced) return;
+    const ctx = gsap.context(() => {
+      gsap.from(".hero-copy>*", {
+        opacity: 0,
+        y: 24,
+        duration: 0.7,
+        stagger: 0.1,
+      });
+      gsap.to(".hero-visual img", {
+        yPercent: -4,
+        ease: "none",
+        scrollTrigger: {
+          trigger: ".hero",
+          start: "top top",
+          end: "bottom top",
+          scrub: true,
+        },
+      });
+      gsap.utils.toArray(".reveal").forEach((el) =>
+        gsap.from(el, {
+          opacity: 0,
+          y: 24,
+          duration: 0.6,
+          scrollTrigger: { trigger: el, start: "top 95%" },
+        }),
+      );
+    }, ref);
+    return () => ctx.revert();
+  }, [reduced]);
+  return (
+    <main ref={ref}>
+      <section className="hero">
+        <div className="hero-copy">
+          <div className="eyebrow hero-label">
+            <Sparkles size={15} /> THE GOOD STUFF, ALL IN ONE PLACE
+          </div>
+          <h1>
+            Little upgrades.
+            <br />
+            <em>Big everyday joy.</em>
+          </h1>
+          <p>
+            Thoughtful finds for your home, self-care, everyday adventures and
+            the little ones.
+          </p>
+          <Link className="btn" to="/shop">
+            Explore the collection <ArrowUpRight size={20} />
+          </Link>
+        </div>
+        <div className="hero-visual">
+          <img
+            src="/cover.png"
+            alt="Bowlistry collection of lifestyle, beauty, accessories and toys"
+          />
+        </div>
+      </section>
+      <section className="value-strip">
+        <span>
+          <Truck /> Easy delivery across India
+        </span>
+        <span>
+          <ShieldCheck /> Secure payments
+        </span>
+        <span>
+          <Heart /> Curated everyday finds
+        </span>
+      </section>
+      <section className="section reveal">
+        <div className="section-title">
+          <div>
+            <span className="eyebrow">Find your favourites</span>
+            <h2>Shop by category</h2>
+          </div>
+        </div>
+        <div className="category-grid">
+          {categories.map((c, i) => (
+            <Link
+              to={"/category/" + encodeURIComponent(c.slug)}
+              key={c._id}
+              className={"cat cat" + i}
+            >
+              <img width="64" height="64" loading="lazy" src={c.image} alt="" />
+              <strong>{c.name}</strong>
+              <ArrowUpRight size={17} />
+            </Link>
+          ))}
+        </div>
+      </section>
+      <section className="section reveal">
+        <div className="section-title">
+          <div>
+            <span className="eyebrow">Curated collection</span>
+            <h2>Featured finds</h2>
+          </div>
+          <Link to="/shop" className="textlink">
+            View all <ArrowRight size={17} />
+          </Link>
+        </div>
+        <Feedback error={error} />
+        {loading ? (
+          <Skeleton />
+        ) : (
+          <div className="products">
+            {data?.items.slice(0, 8).map((p) => (
+              <Card key={p._id} p={p} />
+            ))}
+          </div>
+        )}
+      </section>
+      {data && <Highlights items={data.items} Card={Card} />}
+    </main>
+  );
+}
+function Shop({ onlyWish = false }) {
+  const categories = React.useContext(Catalog);
+  const [raw, setRaw] = useSearchParams();
+  const { category } = useParams();
+  const nav = useNavigate();
+  const sheet = useRef();
+  const [mobile, setMobile] = useState(
+    () => matchMedia("(max-width:650px)").matches,
+  );
+  useEffect(() => {
+    const m = matchMedia("(max-width:650px)");
+    function sync() {
+      setMobile(m.matches);
+    }
+    m.addEventListener("change", sync);
+    return () => m.removeEventListener("change", sync);
+  }, []);
+  const FilterPanel = mobile ? "dialog" : "div";
+  const params = new URLSearchParams(raw);
+  if (category) params.set("category", category);
+  function setParams(next) {
+    if (category) nav("/shop?" + new URLSearchParams(next));
+    else setRaw(next);
+  }
+  const wishlist = useShop((s) => s.wishlist);
+  const user = authStore((s) => s.user);
+  const [q, setQ] = useState(params.get("q") ?? "");
+  useEffect(() => {
+    setQ(params.get("q") || "");
+  }, [raw]);
+  const filter = Object.fromEntries(params.entries());
+  if (filter.category)
+    filter.category =
+      categories.find((c) => c.slug === filter.category)?.name ||
+      filter.category;
+  const savedIds = (user ? user.wishlist : wishlist) ?? [];
+  const { data, error, loading } = useLoad(
+    () =>
+      api(
+        onlyWish
+          ? "/products/saved?ids=" + encodeURIComponent(savedIds.join(","))
+          : "/products?" + params,
+      ),
+    [params.toString(), onlyWish, savedIds.join(",")],
+  );
+  const items = (data?.items ?? []).filter(
+    (p) => !onlyWish || (user ? user.wishlist : wishlist)?.includes(p._id),
+  );
+  function change(k, v) {
+    const next = { ...filter, [k]: v };
+    delete next.page;
+    if (!v) delete next[k];
+    setParams(next);
+  }
+  return (
+    <main className="section">
+      <div className="section-title">
+        <div>
+          <span className="eyebrow">The Bowlistry collection</span>
+          <h1>
+            {onlyWish
+              ? "Your wishlist"
+              : filter.category ||
+                (filter.q ? "Results for “" + filter.q + "”" : "All finds")}
+          </h1>
+        </div>
+      </div>
+      {!onlyWish && (
+        <>
+          <button
+            className="btn filterOpen"
+            onClick={() => sheet.current.showModal()}
+          >
+            Filters
+          </button>
+          <FilterPanel ref={sheet} className="filterSheet" aria-label="Filters">
+            <button
+              className="filterOpen"
+              onClick={() => sheet.current.close?.()}
+            >
+              Done ×
+            </button>
+            <form
+              className="filters"
+              onSubmit={(e) => {
+                e.preventDefault();
+                change("q", q);
+                sheet.current.close?.();
+              }}
+            >
+              <div className="query">
+                <input
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  aria-label="Search collection"
+                  placeholder="Search products"
+                />
+                <Button>Search</Button>
+              </div>
+              <select
+                aria-label="Category"
+                value={filter.category ?? ""}
+                onChange={(e) => change("category", e.target.value)}
+              >
+                <option value="">All categories</option>
+                {categories.map((c) => (
+                  <option key={c._id}>{c.name}</option>
+                ))}
+              </select>
+              <select
+                aria-label="Sort"
+                value={filter.sort ?? "featured"}
+                onChange={(e) => change("sort", e.target.value)}
+              >
+                <option value="featured">Featured</option>
+                <option value="latest">Newest</option>
+                <option value="price-asc">Price: low to high</option>
+                <option value="price-desc">Price: high to low</option>
+              </select>
+              <select
+                aria-label="Maximum price"
+                value={filter.max ?? ""}
+                onChange={(e) => change("max", e.target.value)}
+              >
+                <option value="">Any price</option>
+                <option value="50000">Under ₹500</option>
+                <option value="100000">Under ₹1,000</option>
+                <option value="200000">Under ₹2,000</option>
+              </select>
+            </form>
+          </FilterPanel>
+        </>
+      )}
+      <Feedback error={error} />
+      {loading ? (
+        <Skeleton />
+      ) : (
+        <>
+          <p className="muted">
+            <Count value={onlyWish ? items.length : (data?.count ?? 0)} />{" "}
+            products
+          </p>
+          <div className="products">
+            {items.map((p) => (
+              <Card key={p._id} p={p} />
+            ))}
+          </div>
+          {items.length === 0 && (
+            <div className="empty">
+              No products found. <Link to="/shop">Browse all products</Link>
+            </div>
+          )}
+          <div className="pagination">
+            <Button
+              disabled={Number(filter.page ?? 1) <= 1}
+              onClick={() =>
+                setParams({
+                  ...filter,
+                  page: String(Number(filter.page ?? 1) - 1),
+                })
+              }
+            >
+              Previous
+            </Button>
+            <span>
+              Page {filter.page ?? 1} of {Math.max(1, data?.pages ?? 1)}
+            </span>
+            <Button
+              disabled={Number(filter.page ?? 1) >= (data?.pages ?? 1)}
+              onClick={() =>
+                setParams({
+                  ...filter,
+                  page: String(Number(filter.page ?? 1) + 1),
+                })
+              }
+            >
+              Next
+            </Button>
+          </div>
+        </>
+      )}
+    </main>
+  );
+}
+function Detail() {
+  const { slug } = useParams();
+  const { data, error, loading } = useLoad(
+    () => api("/products/detail/" + slug),
+    [slug],
+  );
+  if (loading)
+    return (
+      <main className="section">
+        <Skeleton />
+      </main>
+    );
+  if (error)
+    return (
+      <main className="section">
+        <Feedback error={error} />
+      </main>
+    );
+  const p = data.product;
+  return (
+    <main className="section">
+      <Link to="/shop" className="textlink">
+        Collection <ChevronRight size={14} />
+      </Link>
+      <div className="detail">
+        <Gallery p={p} key={slug} />
+        <div className="detail-copy">
+          <span className="eyebrow">{p.category}</span>
+          <h1>{p.name}</h1>
+          <div className="price big">
+            <strong>{money(p.price)}</strong>
+            <del>{money(p.mrp)}</del>
+            <span>{Math.round((1 - p.price / p.mrp) * 100)}% off</span>
+          </div>
+          <p>{p.description}</p>
+          <p className={p.stock ? "notice" : "alert"}>
+            {p.stock ? "In stock" : "Out of stock"}
+          </p>
+          <Purchase p={p} fly={fly} />
+          <h2>Material & durability</h2>
+          <dl>
+            <dt>Material</dt>
+            <dd>{p.material}</dd>
+            <dt>Warranty</dt>
+            <dd>{p.warranty}</dd>
+            <dt>Expected lifespan</dt>
+            <dd>{p.lifespan}</dd>
+          </dl>
+          <ul>
+            {p.durability.map((x) => (
+              <li key={x}>{x}</li>
+            ))}
+          </ul>
+          <p className="muted">
+            Refer to the listed specifications and supplier warranty. Catalogue
+            images are illustrative.
+          </p>
+        </div>
+      </div>
+      <Related p={p} Card={Card} />
+    </main>
+  );
+}
+function CartDrawer({ page = false }) {
+  const { drawer, setDrawer, cart, remove, quantity } = useShop();
+  const ref = useRef();
+  useEffect(() => {
+    if (!drawer || page) return;
+    const previous = document.activeElement;
+    const onKey = (e) => {
+      if (e.key === "Escape") setDrawer(false);
+      if (e.key === "Tab") {
+        const els = ref.current?.querySelectorAll(
+          "button:not(:disabled), a[href], input",
+        );
+        if (!els?.length) return;
+        const a = els[0],
+          b = els[els.length - 1];
+        if (e.shiftKey && document.activeElement === a) {
+          e.preventDefault();
+          b.focus();
+        } else if (!e.shiftKey && document.activeElement === b) {
+          e.preventDefault();
+          a.focus();
+        }
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    ref.current?.querySelector("button")?.focus();
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      previous?.focus();
+    };
+  }, [drawer]);
+  const contents = (
+    <>
+      <div className="section-title">
+        {page ? <h1>Shopping bag</h1> : <h2>Shopping bag</h2>}
+        {!page && (
+          <button onClick={() => setDrawer(false)} aria-label="Close cart">
+            <X />
+          </button>
+        )}
+      </div>
+      {cart.length ? (
+        cart.map((p) => (
+          <div className="cart-line" key={p._id}>
+            <Photo p={p} />
+            <div>
+              <Link to={"/product/" + p.slug} onClick={() => setDrawer(false)}>
+                {p.name}
+              </Link>
+              <p>{money(p.price)}</p>
+              <div className="qty">
+                <button
+                  aria-label="Decrease quantity"
+                  onClick={() => quantity(p._id, p.quantity - 1)}
+                >
+                  <Minus size={15} />
+                </button>
+                <span>{p.quantity}</span>
+                <button
+                  aria-label="Increase quantity"
+                  onClick={() => quantity(p._id, p.quantity + 1)}
+                >
+                  <Plus size={15} />
+                </button>
+                <button className="textlink" onClick={() => remove(p._id)}>
+                  Remove
+                </button>
+              </div>
+            </div>
+          </div>
+        ))
+      ) : (
+        <p>Your bag is empty.</p>
+      )}
+      <div className="drawer-bottom">
+        {page ? (
+          <Coupon />
+        ) : (
+          <Link
+            className="textlink"
+            to="/cart"
+            onClick={() => setDrawer(false)}
+          >
+            View bag &amp; apply coupon →
+          </Link>
+        )}
+        <div className="section-title">
+          <span>Estimated subtotal</span>
+          <strong>
+            {money(cart.reduce((s, x) => s + x.price * x.quantity, 0))}
+          </strong>
+        </div>
+        <Link className="btn" to="/checkout" onClick={() => setDrawer(false)}>
+          Go to checkout <ArrowRight size={18} />
+        </Link>
+        <p className="muted">Final prices confirmed by server.</p>
+      </div>
+    </>
+  );
+  if (page) return <main className="section policy">{contents}</main>;
+  return (
+    <AnimatePresence>
+      {drawer && (
+        <motion.div
+          key="backdrop"
+          className="scrim"
+          onClick={() => setDrawer(false)}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+        />
+      )}
+      {drawer && (
+        <motion.aside
+          data-lenis-prevent
+          ref={ref}
+          key="bag"
+          className="drawer"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Shopping bag"
+          initial={{ x: "100%" }}
+          animate={{ x: 0 }}
+          exit={{ x: "100%" }}
+          transition={{ type: "spring", damping: 31, stiffness: 300 }}
+        >
+          {contents}
+        </motion.aside>
+      )}
+    </AnimatePresence>
+  );
+}
+function Coupon() {
+  const cart = useShop((s) => s.cart),
+    [msg, set] = useState("");
+  useEffect(() => {
+    set("");
+  }, [cart]);
+  if (!cart.length) return null;
+  return (
+    <form
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const coupon = e.target.code.value.trim().toUpperCase();
+        sessionStorage.removeItem("coupon");
+        try {
+          const q = await api("/orders/quote", {
+            method: "POST",
+            body: {
+              lines: cart.map((p) => ({
+                product: p._id,
+                quantity: p.quantity,
+              })),
+              method: "online",
+              ...(coupon ? { coupon } : {}),
+            },
+          });
+          sessionStorage.setItem("coupon", coupon);
+          set(
+            "Discount " +
+              money(q.discount) +
+              " · Total with shipping " +
+              money(q.total),
+          );
+        } catch (e) {
+          set(e.message);
+        }
+      }}
+    >
+      <label>
+        Coupon
+        <input
+          name="code"
+          defaultValue={sessionStorage.getItem("coupon") || ""}
+        />
+      </label>
+      <Button>Apply</Button>
+      <p role="status">{msg}</p>
+    </form>
+  );
+}
+
+const blankAddress = {
+  name: "",
+  phone: "",
+  line1: "",
+  line2: "",
+  city: "",
+  state: "",
+  pin: "",
+};
+function AddressFields({ value, set }) {
+  return (
+    <div className="form-grid">
+      {[
+        ["name", "Full name"],
+        ["phone", "Mobile number"],
+        ["line1", "Address"],
+        ["line2", "Apartment / landmark (optional)"],
+      ].map(([k, label]) => (
+        <label className="floating" key={k}>
+          <input
+            placeholder=" "
+            required={k !== "line2"}
+            value={value[k] ?? ""}
+            onChange={(e) => set({ ...value, [k]: e.target.value })}
+            pattern={
+              k === "phone" ? "[6-9][0-9]{9}" : k === "line2" ? ".*" : ".*\\S.*"
+            }
+            maxLength={k === "phone" ? 10 : k === "name" ? 80 : 160}
+            inputMode={k === "phone" ? "numeric" : "text"}
+          />
+          <span>{label}</span>
+        </label>
+      ))}
+      <Postal value={value} set={set} />
+    </div>
+  );
+}
+function Checkout() {
+  const {
+    data: options,
+    error: optionError,
+    loading: checking,
+  } = useLoad(() => api("/orders/options"), []);
+  const syncing = useShop((s) => s.syncing);
+  const user = authStore((s) => s.user),
+    { cart, clear } = useShop();
+  const [address, setAddress] = useState(blankAddress),
+    method = "online",
+    [coupon, setCoupon] = useState(sessionStorage.getItem("coupon") || ""),
+    [quote, setQuote] = useState(null),
+    [err, setErr] = useState(""),
+    [notice, setNotice] = useState(""),
+    [busy, setBusy] = useState(false);
+  const key = useRef(crypto.randomUUID());
+  const nav = useNavigate();
+  const lines = cart.map((x) => ({ product: x._id, quantity: x.quantity }));
+  const body = { lines, method, ...(coupon ? { coupon } : {}) };
+  const getQuote = async () => {
+    try {
+      setErr("");
+      setQuote(await api("/orders/quote", { method: "POST", body }));
+    } catch (e) {
+      setErr(e.message);
+      setQuote(null);
+    }
+  };
+  useEffect(() => {
+    if (lines.length) void getQuote();
+    key.current = crypto.randomUUID();
+  }, [JSON.stringify(lines), method]);
+  async function place(e) {
+    e.preventDefault();
+    if (!quote || busy) return;
+    setBusy(true);
+    setErr("");
+    try {
+      const outcome = await pay(
+        { ...body, address, idempotencyKey: key.current },
+        user,
+        quote.total,
+      );
+      if (outcome.status === "paid") {
+        clear();
+        sessionStorage.removeItem("coupon");
+      }
+      nav(
+        "/order/" +
+          outcome.id +
+          (outcome.status === "paid" ? "/success" : "/track"),
+      );
+    } catch (e) {
+      setErr(e.message);
+      key.current = crypto.randomUUID();
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (syncing)
+    return (
+      <main className="section">
+        <h1>Checkout</h1>
+        <p>Loading bag…</p>
+      </main>
+    );
+  if (!cart.length)
+    return (
+      <main className="section">
+        <h1>Your bag is empty</h1>
+        <Link to="/shop" className="btn">
+          Shop now
+        </Link>
+      </main>
+    );
+  return (
+    <main className="section">
+      <h1>Checkout</h1>
+      <form className="checkout-grid" onSubmit={place}>
+        <div className="panel">
+          <h2>Delivery address</h2>
+          {user?.addresses?.length > 0 && (
+            <select
+              aria-label="Saved address"
+              onChange={(e) => {
+                const a = user.addresses.find((x) => x._id === e.target.value);
+                if (a) {
+                  const { _id, ...rest } = a;
+                  setAddress(rest);
+                }
+              }}
+            >
+              <option>Choose saved address</option>
+              {user.addresses.map((a) => (
+                <option key={a._id} value={a._id}>
+                  {a.name} — {a.pin}
+                </option>
+              ))}
+            </select>
+          )}
+          <AddressFields value={address} set={setAddress} />
+          <h2>Razorpay Checkout</h2>
+          {checking ? (
+            <p>Checking payment options…</p>
+          ) : (
+            <>
+              {options?.test && <span className="notice">Test mode</span>}
+              <Feedback error={optionError} />
+              <p>
+                {options?.configured
+                  ? "Pay securely with Razorpay."
+                  : "Checkout is unavailable until the store configures Razorpay."}
+              </p>
+            </>
+          )}
+        </div>
+        <aside className="panel">
+          <h2>Order summary</h2>
+          {cart.map((p) => (
+            <div className="summary-line" key={p._id}>
+              <span>
+                {p.name} × {p.quantity}
+              </span>
+              <strong>{money(p.price * p.quantity)}</strong>
+            </div>
+          ))}
+          <label>
+            Coupon
+            <input
+              value={coupon}
+              onChange={(e) => {
+                setQuote(null);
+                setCoupon(e.target.value.toUpperCase());
+              }}
+            />
+          </label>
+          <Button type="button" className="secondary" onClick={getQuote}>
+            Apply / refresh quote
+          </Button>
+          {quote &&
+            [
+              ["Subtotal", quote.subtotal],
+              ["Discount", -quote.discount],
+              ["Included GST", quote.gst],
+              ["Shipping", quote.shipping],
+
+              ["Total", quote.total],
+            ].map(([k, v]) => (
+              <div key={k} className="summary-line">
+                <span>{k}</span>
+                <strong>{money(v)}</strong>
+              </div>
+            ))}
+          <Feedback error={err} notice={notice} />
+          <Button disabled={busy || !quote || !options?.configured}>
+            {busy ? "Preparing order…" : "Pay with Razorpay"}{" "}
+            <ArrowRight size={16} />
+          </Button>
+          <p className="muted">
+            GST is included in item prices; server recalculates your final
+            total.
+          </p>
+        </aside>
+      </form>
+    </main>
+  );
+}
+function AuthPage({ mode = "login", modal = false }) {
+  const location = useLocation();
+  useEffect(() => {
+    if (location.state?.from)
+      sessionStorage.setItem("returnTo", location.state.from);
+  }, [location]);
+  function complete(data) {
+    authStore.getState().setSession(data);
+    if (!modal) {
+      const target = sessionStorage.getItem("returnTo");
+      sessionStorage.removeItem("returnTo");
+      nav(
+        target?.startsWith("/") && !target.startsWith("//")
+          ? target
+          : "/account",
+        { replace: true },
+      );
+    }
+  }
+  const { data: providers } = useLoad(
+    () =>
+      ["login", "register"].includes(mode)
+        ? api("/auth/providers")
+        : Promise.resolve(null),
+    [mode],
+  );
+  const [email, setEmail] = useState(""),
+    [password, setPassword] = useState(""),
+    [name, setName] = useState(""),
+    [err, setErr] = useState(""),
+    [notice, setNotice] = useState(""),
+    [busy, setBusy] = useState(false);
+  const [params] = useSearchParams();
+  const nav = useNavigate();
+  const titles = {
+    login: "Welcome back",
+    register: "Create your account",
+    forgot: "Reset your password",
+    reset: "Choose a new password",
+    verify: "Verify your email",
+  };
+  async function submit(e) {
+    e.preventDefault();
+    setErr("");
+    setBusy(true);
+    try {
+      let body =
+        mode === "login"
+          ? { email, password }
+          : mode === "register"
+            ? { email, password, name }
+            : mode === "forgot"
+              ? { email }
+              : mode === "reset"
+                ? { token: params.get("token"), password }
+                : { token: params.get("token") };
+      const d = await api("/auth/" + mode, {
+        method: "POST",
+        body,
+        retry: false,
+      });
+      if (mode === "login") {
+        complete(d);
+      } else if (mode === "register") {
+        setNotice(d.message + " Sign in to continue.");
+      } else {
+        setNotice(d.message ?? "Success. You can now sign in.");
+      }
+    } catch (e) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <main className="auth-layout">
+      <div className="panel auth-panel">
+        <span className="eyebrow">Your Bowlistry account</span>
+        <h1>{titles[mode]}</h1>
+        <form onSubmit={submit}>
+          {mode === "register" && (
+            <label>
+              Full name
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                required
+              />
+            </label>
+          )}
+          {["login", "register", "forgot"].includes(mode) && (
+            <label>
+              Email
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+                autoComplete="email"
+              />
+            </label>
+          )}
+          {["login", "register", "reset"].includes(mode) && (
+            <label>
+              Password
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+                minLength={mode === "login" ? 1 : 12}
+                maxLength="72"
+                autoComplete={
+                  mode === "login" ? "current-password" : "new-password"
+                }
+              />
+            </label>
+          )}
+          <Feedback error={err} notice={notice} />
+          <Button disabled={busy}>
+            {busy
+              ? "Please wait…"
+              : mode === "login"
+                ? "Sign in"
+                : mode === "register"
+                  ? "Register"
+                  : mode === "verify"
+                    ? "Verify email"
+                    : "Continue"}
+          </Button>
+        </form>
+        {["login", "register"].includes(mode) && (
+          <>
+            <Google clientId={providers?.google} complete={complete} />
+            {providers?.apple && (
+              <a className="btn secondary" href="/api/auth/oauth/apple/start">
+                Continue with Apple
+              </a>
+            )}
+          </>
+        )}
+        <div className="auth-links">
+          {mode !== "login" && <Link to="/login">Sign in</Link>}
+          {mode !== "register" && <Link to="/register">Create account</Link>}
+          <Link to="/forgot-password">Forgot password?</Link>
+        </div>
+      </div>
+    </main>
+  );
+}
+function DemoLink() {
+  const id = sessionStorage.getItem("lastDemo");
+  return id ? (
+    <p>
+      <Link className="textlink" to={"/order/" + id}>
+        View latest demo order →
+      </Link>
+    </p>
+  ) : null;
+}
+function Account() {
+  const part = useLocation().pathname.split("/")[2] || "overview";
+  const heading = {
+    profile: "Profile",
+    addresses: "Saved addresses",
+    orders: "Order history",
+    overview: "Your account",
+  }[part];
+  const overview = part === "overview";
+  const links = (
+    <nav className="accountLinks" aria-label="Account">
+      <Link to="/account">Overview</Link>
+      {["profile", "addresses", "orders"].map((x) => (
+        <NavLink key={x} to={"/account/" + x}>
+          {x}
+        </NavLink>
+      ))}
+    </nav>
+  );
+  const user = authStore((s) => s.user);
+  const [address, setAddress] = useState(blankAddress),
+    [notice, setNotice] = useState(""),
+    [err, setErr] = useState(""),
+    [setup, setSetup] = useState(null),
+    [otp, setOtp] = useState(""),
+    [reauth, setReauth] = useState("");
+  const {
+    data,
+    loading,
+    error: orderError,
+  } = useLoad(async () => {
+    if (!user || (!overview && part !== "orders")) return [];
+    const [orders, demos] = await Promise.all([
+      api("/orders"),
+      api("/orders/demos"),
+    ]);
+    return [
+      ...orders,
+      ...demos.map((o) => ({ ...o, _id: "saved-" + o._id })),
+    ].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  }, [user?.id, part]);
+  const nav = useNavigate();
+  const act = async (fn) => {
+    try {
+      setErr("");
+      await fn();
+    } catch (e) {
+      setErr(e.message);
+    }
+  };
+  if (!user)
+    return (
+      <main className="section">
+        <h1>{heading}</h1>
+        {links}
+        <p>
+          Sign in to see your saved details and order history across devices.
+        </p>
+        <Link className="textlink" to="/register">
+          Create account
+        </Link>{" "}
+        ·{" "}
+        <Link className="textlink" to="/forgot-password">
+          Forgot password?
+        </Link>
+        <DemoLink />
+        <Link className="btn" to="/login">
+          Sign in
+        </Link>
+      </main>
+    );
+  return (
+    <main className="section">
+      <div className="section-title">
+        <h1>{overview ? "Hello, " + user.name : heading}</h1>
+        <DemoLink />
+        <Button
+          className="secondary"
+          onClick={() =>
+            act(async () => {
+              await api("/auth/logout", { method: "POST" });
+              authStore.getState().setSession(null);
+              nav("/");
+            })
+          }
+        >
+          <LogOut size={18} /> Sign out
+        </Button>
+      </div>
+      {links}
+      {(overview || part === "profile") && (
+        <form
+          className="panel"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const name = e.target.displayName.value;
+            act(async () => {
+              authStore.getState().setUser(
+                await api("/auth/profile", {
+                  method: "POST",
+                  body: { name },
+                }),
+              );
+              setNotice("Profile saved");
+            });
+          }}
+        >
+          <h2>Profile</h2>
+          <p>{user.email}</p>
+          <label>
+            Display name
+            <input
+              name="displayName"
+              defaultValue={user.name}
+              maxLength={80}
+              required
+            />
+          </label>
+          <Button>Save profile</Button>
+        </form>
+      )}
+      {!user.verified && (
+        <p className="alert">
+          Email not verified.{" "}
+          <button
+            onClick={() =>
+              act(async () => {
+                await api("/auth/resend", {
+                  method: "POST",
+                  body: { email: user.email },
+                });
+                setNotice("Check your email");
+              })
+            }
+          >
+            Resend verification
+          </button>
+        </p>
+      )}
+      {user.role === "admin" && (
+        <Link className="btn" to="/admin">
+          <Settings /> Admin dashboard
+        </Link>
+      )}
+      <Feedback notice={notice} error={err} />
+      <div className={overview ? "account-grid" : ""}>
+        {(overview || part === "orders") && (
+          <section className="panel">
+            <h2>Order history</h2>
+            <Feedback error={orderError} />
+            {loading ? (
+              <p>Loading…</p>
+            ) : orderError ? null : data?.length ? (
+              data.map((o) => (
+                <Link
+                  className="order-row"
+                  to={"/order/" + o._id + "/track"}
+                  key={o._id}
+                >
+                  <Package />
+                  <div>
+                    <strong>{o.items.map((i) => i.name).join(", ")}</strong>
+                    <p>
+                      {o._id.startsWith("saved-") ? "Demo · " : ""}
+                      {o.paymentStatus} · {o.status} · {money(o.total)}
+                    </p>
+                  </div>
+                  <ChevronRight />
+                </Link>
+              ))
+            ) : (
+              <p>No orders yet.</p>
+            )}
+          </section>
+        )}
+        {(overview || part === "addresses") && (
+          <section className="panel">
+            <h2>Saved addresses</h2>
+            {!user.addresses?.length && (
+              <p>No addresses saved. Add your first one below.</p>
+            )}
+            {user.addresses?.map((a) => (
+              <div key={a._id} className="summary-line">
+                <span>
+                  {a.name} · {a.line1}, {a.pin}
+                </span>
+                <button
+                  className="textlink"
+                  onClick={() =>
+                    act(async () => {
+                      await api("/auth/address/" + a._id, { method: "DELETE" });
+                      authStore.getState().setUser(await api("/auth/me"));
+                    })
+                  }
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                act(async () => {
+                  authStore.getState().setUser(
+                    await api("/auth/address", {
+                      method: "POST",
+                      body: address,
+                    }),
+                  );
+                  setAddress(blankAddress);
+                });
+              }}
+            >
+              <AddressFields value={address} set={setAddress} />
+              <Button>Save address</Button>
+            </form>
+          </section>
+        )}
+      </div>
+      {(overview || part === "profile") && user.role === "admin" && (
+        <section className="panel">
+          <h2>Admin authenticator</h2>
+          <label>
+            Re-enter account password
+            <input
+              type="password"
+              value={reauth}
+              onChange={(e) => setReauth(e.target.value)}
+            />
+          </label>
+          <label>
+            Existing TOTP code (if enabled)
+            <input
+              inputMode="numeric"
+              value={otp}
+              onChange={(e) => setOtp(e.target.value)}
+            />
+          </label>
+          <Button
+            onClick={() =>
+              act(async () => {
+                setSetup(
+                  await api("/auth/totp/setup", {
+                    method: "POST",
+                    body: { password: reauth, ...(otp ? { otp } : {}) },
+                  }),
+                );
+                setReauth("");
+                setOtp("");
+              })
+            }
+          >
+            Set up TOTP
+          </Button>
+          {setup && (
+            <>
+              <p>Enter this secret into your authenticator app privately:</p>
+              <code>{setup.secret}</code>
+              <label>
+                Current code
+                <input value={otp} onChange={(e) => setOtp(e.target.value)} />
+              </label>
+              <Button
+                onClick={() =>
+                  act(async () => {
+                    await api("/auth/totp/enable", {
+                      method: "POST",
+                      body: { otp },
+                    });
+                    setSetup(null);
+                    setNotice("Two-factor authentication enabled");
+                  })
+                }
+              >
+                Enable
+              </Button>
+            </>
+          )}
+        </section>
+      )}
+      <section className="panel">
+        <h2>Privacy controls</h2>
+        <Button
+          className="secondary"
+          onClick={() =>
+            act(async () => {
+              const d = await api("/privacy/export");
+              const u = URL.createObjectURL(
+                new Blob([JSON.stringify(d, null, 2)], {
+                  type: "application/json",
+                }),
+              );
+              const a = document.createElement("a");
+              a.href = u;
+              a.download = "bowlistry-data.json";
+              a.click();
+              URL.revokeObjectURL(u);
+            })
+          }
+        >
+          Export my data
+        </Button>
+        <Button
+          className="secondary"
+          onClick={() => {
+            if (
+              confirm(
+                "Delete your profile? Transaction records may be retained for accounting.",
+              )
+            )
+              act(async () => {
+                await api("/privacy/account", { method: "DELETE" });
+                authStore.getState().setSession(null);
+                nav("/");
+              });
+          }}
+        >
+          Delete my profile
+        </Button>
+      </section>
+    </main>
+  );
+}
+function OrderPage() {
+  const tracking = useLocation().pathname.endsWith("/track");
+  const account = authStore((s) => s.user);
+  const { id } = useParams();
+  const {
+    data: o,
+    loading,
+    error,
+  } = useLoad(
+    () =>
+      id.startsWith("demo-")
+        ? sessionStorage.getItem(id)
+          ? Promise.resolve(JSON.parse(sessionStorage.getItem(id)))
+          : Promise.reject(Error("This demo order is unavailable in this tab."))
+        : account
+          ? id.startsWith("saved-")
+            ? api("/orders/demo/" + id.slice(6))
+            : api("/orders/" + id)
+          : Promise.reject(Error("Sign in to view this order.")),
+    [id, account?.id],
+  );
+  return (
+    <main className="section">
+      <div className="panel success">
+        <Package size={44} />
+        <h1>
+          {tracking
+            ? "Order tracking"
+            : o?.status === "confirmed"
+              ? "Thanks for your order!"
+              : "Order status"}
+        </h1>
+        <Feedback error={error} />
+        {loading ? (
+          <p>Loading…</p>
+        ) : (
+          o && (
+            <>
+              <p>Order: {o._id}</p>
+              {o.testMode && <span className="notice">Test mode</span>}
+              {o.paymentStatus === "failed" && (
+                <Link className="btn" to="/checkout">
+                  Retry checkout
+                </Link>
+              )}
+              {o.paymentStatus === "pending" && (
+                <p>
+                  Awaiting confirmation. Check your order history before paying
+                  again.
+                </p>
+              )}
+              <p className="notice">
+                {o.status} · Payment: {o.paymentStatus}
+              </p>
+              {o.items.map((i) => (
+                <div className="summary-line" key={i.product}>
+                  <span>
+                    {i.name} × {i.quantity}
+                  </span>
+                  <strong>{money(i.price * i.quantity)}</strong>
+                </div>
+              ))}
+              <div className="summary-line">
+                <strong>Total</strong>
+                <strong>{money(o.total)}</strong>
+              </div>
+              <p>Tracking: {o.tracking || "Not assigned yet"}</p>
+              {!tracking && (
+                <Link className="textlink" to={"/order/" + id + "/track"}>
+                  Track this order →
+                </Link>
+              )}
+              {tracking && (
+                <p>
+                  {id.startsWith("demo-") || id.startsWith("saved-")
+                    ? "The simulation ends at confirmation. No parcel will be sent."
+                    : "Check back here for updates from the store."}
+                </p>
+              )}
+            </>
+          )
+        )}
+        <Link className="btn" to="/account/orders">
+          My orders
+        </Link>
+      </div>
+    </main>
+  );
+}
+function Privacy() {
+  return (
+    <main className="section policy">
+      <h1>Privacy & cookies</h1>
+      <p>
+        At Bowlistry, we use account details, delivery addresses and order
+        records to operate the store, deliver purchases, prevent abuse and meet
+        legal obligations. Razorpay processes payments. We store your order,
+        address, payment reference and status. We never store card details or
+        UPI PINs. We send only the PIN code to the postal lookup service for
+        location suggestions.
+      </p>
+      <h2>Data and vendors</h2>
+      <p>
+        We store records and contact messages in MongoDB. The live store can use
+        local WebP product images, SMTP delivery for transactional emails, and
+        identity providers when you choose social sign-in. Service providers
+        receive only information required for their role. We use necessary
+        session and CSRF cookies and local storage for shopping preferences,
+        including your bag, wishlist, colour mode, festive effects and music
+        settings. Google sign-in, when configured, shares your verified email
+        and basic profile. Contact messages are stored for the store team. We do
+        not use advertising cookies.
+      </p>
+      <h2>Analytics cookies</h2>
+      <p>
+        Only if you accept, we load Google Tag Manager and Google Analytics to
+        measure visits and how the store is used. They set cookies and send
+        usage data, such as pages viewed and device type, to Google. We do not
+        send your name, email, phone or address to analytics.
+      </p>
+      <ConsentSettings />
+      <h2>Your choices</h2>
+      <p>
+        Access, update, export or request deletion of your profile through your
+        account. Transaction records may be retained for statutory accounting,
+        dispute resolution and fraud prevention. For privacy questions,{" "}
+        <Link className="textlink" to="/contact">
+          contact the store
+        </Link>
+        .
+      </p>
+      <h2>Security and retention</h2>
+      <p>
+        We limit access and retain information only as necessary for specified
+        purposes. Do not provide unnecessary sensitive data. Changes to this
+        notice will be displayed here.
+      </p>
+    </main>
+  );
+}
+function Footer() {
+  return (
+    <footer>
+      <div>
+        <Link className="brand" to="/">
+          Bowlistry<span>.</span>
+        </Link>
+        <p>Everyday essentials. Extraordinary finds.</p>
+      </div>
+      <div>
+        <Link to="/shop">Shop all</Link>
+        <Link to="/offers">Offers</Link>
+        <Link to="/journal">Journal</Link>
+        <Link to="/gift-cards">Gift cards</Link>
+        <Link to="/account">My account</Link>
+        {["about", "contact", "faq", "shipping", "returns", "terms"].map(
+          (x) => (
+            <Link key={x} to={"/" + x}>
+              {x === "faq"
+                ? "FAQ"
+                : x === "returns"
+                  ? "Returns & refunds"
+                  : x[0].toUpperCase() + x.slice(1)}
+            </Link>
+          ),
+        )}
+        <Link to="/privacy">Privacy & cookies</Link>
+      </div>
+      <small>© {new Date().getFullYear()} Bowlistry</small>
+    </footer>
+  );
+}
+function Protected({ children }) {
+  const user = authStore((s) => s.user),
+    location = useLocation();
+  if (user) return children;
+  if (location.pathname === "/account") return <AuthPage />;
+  return (
+    <Navigate
+      replace
+      to="/login"
+      state={{ from: location.pathname + location.search }}
+    />
+  );
+}
+function Layout() {
+  const isAdmin = useLocation().pathname === "/admin";
+  const { data: categories = [], error: categoryError } = useLoad(
+    () => api("/products/categories"),
+    [isAdmin],
+  );
+  const dark = useShop((s) => s.dark);
+  const ready = authStore((s) => s.ready);
+  const location = useLocation();
+  useEffect(() => {
+    initAuth();
+  }, []);
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", dark);
+  }, [dark]);
+  return (
+    <Catalog.Provider value={categories}>
+      <MotionConfig reducedMotion="user">
+        <a href="#content" className="skip">
+          Skip to content
+        </a>
+        {isAdmin ? (
+          <header>
+            <Link to="/" className="brand">
+              <img src="/logo.png" alt="" />
+              Bowlistry
+            </Link>
+            <Link className="textlink" to="/">
+              Storefront
+            </Link>
+            <button
+              aria-label="Toggle colour mode"
+              onClick={useShop.getState().toggleDark}
+            >
+              {dark ? <Sun /> : <Moon />}
+            </button>
+          </header>
+        ) : (
+          <Header />
+        )}
+        <Feedback error={categoryError} />
+        <Effects />
+        <BagSession Login={AuthPage} />
+        <Trail />
+        <div id="content" tabIndex="-1">
+          {!ready &&
+          (location.pathname.startsWith("/account") ||
+            ["/admin", "/checkout"].includes(location.pathname) ||
+            location.pathname.startsWith("/order/")) ? (
+            <main className="section">
+              <Skeleton />
+            </main>
+          ) : (
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={location.pathname}
+                initial={{ opacity: 0.5, y: 5 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0.5 }}
+                transition={{ duration: 0.2 }}
+              >
+                <React.Suspense fallback={<Skeleton />}>
+                  <Routes location={location}>
+                    <Route path="/category/:category" element={<Shop />} />
+                    <Route path="/search" element={<Shop />} />
+                    <Route path="/cart" element={<CartDrawer page />} />
+                    {[
+                      "about",
+                      "contact",
+                      "faq",
+                      "shipping",
+                      "returns",
+                      "terms",
+                    ].map((path) => (
+                      <Route key={path} path={"/" + path} element={<Info />} />
+                    ))}
+                    <Route path="/" element={<Home />} />
+                    <Route path="/shop" element={<Shop />} />
+                    <Route path="/wishlist" element={<Shop onlyWish />} />
+                    <Route path="/product/:slug" element={<Detail />} />
+                    <Route
+                      path="/checkout"
+                      element={
+                        <Protected>
+                          <Checkout />
+                        </Protected>
+                      }
+                    />
+                    <Route path="/order/:id" element={<OrderPage />} />
+                    <Route
+                      path="/account"
+                      element={
+                        <Protected>
+                          <Account />
+                        </Protected>
+                      }
+                    />
+                    {["profile", "addresses", "orders"].map((x) => (
+                      <Route
+                        key={x}
+                        path={"/account/" + x}
+                        element={
+                          <Protected>
+                            <Account />
+                          </Protected>
+                        }
+                      />
+                    ))}
+                    {["success", "track"].map((x) => (
+                      <Route
+                        key={x}
+                        path={"/order/:id/" + x}
+                        element={<OrderPage />}
+                      />
+                    ))}
+                    <Route
+                      path="/forgot-password"
+                      element={<AuthPage mode="forgot" />}
+                    />
+                    {["journal", "offers", "gift-cards"].map((x) => (
+                      <Route
+                        key={x}
+                        path={"/" + x}
+                        element={<Explore Card={Card} />}
+                      />
+                    ))}
+                    {["login", "register", "forgot", "reset", "verify"].map(
+                      (mode) => (
+                        <Route
+                          key={mode}
+                          path={"/" + mode}
+                          element={<AuthPage key={mode} mode={mode} />}
+                        />
+                      ),
+                    )}
+                    <Route path="/admin" element={<Admin />} />
+                    <Route path="/privacy" element={<Privacy />} />
+                    <Route path="*" element={<Explore Card={Card} />} />
+                  </Routes>
+                </React.Suspense>
+              </motion.div>
+            </AnimatePresence>
+          )}
+        </div>
+        {!isAdmin && <Footer />}
+        {!isAdmin && <Consent />}
+        <CartDrawer />
+      </MotionConfig>
+    </Catalog.Provider>
+  );
+}
+createRoot(document.getElementById("root")).render(
+  <BrowserRouter>
+    <Layout />
+  </BrowserRouter>,
+);

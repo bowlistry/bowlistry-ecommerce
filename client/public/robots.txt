@@ -1,0 +1,10 @@
+User-agent: *
+Disallow: /admin
+Disallow: /account
+Disallow: /checkout
+Disallow: /cart
+Disallow: /order/
+Disallow: /api/
+Allow: /
+
+Sitemap: https://bowlistry.com/sitemap.xml
